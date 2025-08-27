@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html>
+	<head>
+		<base target="_top">
+		<?!= include('Stylesheet'); ?>
+		<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+	</head>
+	<body>
+		<div class="layout">
+			<aside class="sidebar">
+				<h1>QC Comments</h1>
+				<div id="project-nav"></div>
+				<button id="start-scan-btn">Start Scan</button>
+				<button id="force-scan-btn">Force Start (Stale)</button>
+				<button id="reset-scan-btn">Reset Status</button>
+				<div id="status-box" class="status-box">Idle</div>
+				<div class="view-toggle">
+					<button data-view="Open" class="view-btn active">Open</button>
+					<button data-view="Resolved" class="view-btn">Resolved</button>
+					<button data-view="Analytics" class="view-btn">Analytics</button>
+				</div>
+				<div class="charts">
+					<canvas id="open-chart" width="140" height="140"></canvas>
+					<canvas id="resolved-chart" width="140" height="140"></canvas>
+				</div>
+			</aside>
+			<main id="main" class="main">
+				<div id="threads" class="threads"></div>
+				<div id="analytics" class="analytics" style="display:none;"></div>
+			</main>
+		</div>
+		<?!= include('JavaScript'); ?>
+	</body>
+</html>

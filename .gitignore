@@ -1,0 +1,25 @@
+# General
+.DS_Store
+Thumbs.db
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Node (if ever added)
+node_modules/
+
+# Mac/Linux metadata
+._*
+
+# VS Code
+.vscode/
+.history/
+
+# Temporary
+*.tmp
+*.swp
+
+# Credentials (ensure you never commit real keys here)
+# OPENAI_API_KEY
+# GEMINI_API_KEY

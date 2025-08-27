@@ -1,0 +1,414 @@
+<script>
+// --- Configuration & State ---
+const PROJECTS = ['10083', '10084', '10085'];
+const DEFAULT_PROJECT = PROJECTS[0];
+const POLLING_INTERVAL_MS = 5000;
+let currentProject = DEFAULT_PROJECT;
+let statusPoll, openChart, resolvedChart;
+let currentViewStatus = 'Open';
+
+// --- DOM Elements ---
+const navContainer = document.getElementById('project-nav');
+const threadContainer = document.getElementById('thread-container');
+const loader = document.getElementById('loader');
+const errorContainer = document.getElementById('error-container');
+const refreshButton = document.getElementById('refresh-button');
+const startScanButton = document.getElementById('start-scan-button');
+const annunciator = document.getElementById('annunciator');
+const viewOpenButton = document.getElementById('view-open-button');
+const viewResolvedButton = document.getElementById('view-resolved-button');
+const viewAnalyticsButton = document.getElementById('view-analytics-button');
+const aiModalOverlay = document.getElementById('ai-modal-overlay');
+const aiModalTitle = document.getElementById('ai-modal-title');
+const aiModalBody = document.getElementById('ai-modal-body');
+const aiModalCloseButton = document.getElementById('ai-modal-close-button');
+
+// --- Utility Functions ---
+function escapeHtml(str) {
+    if (!str) return '';
+    return str.replace(/&/g, "&amp;")
+                        .replace(/</g, "&lt;")
+                        .replace(/>/g, "&gt;")
+                        .replace(/"/g, "&quot;")
+                        .replace(/'/g, "&#039;");
+}
+
+// --- UI Update Functions ---
+function updateActiveButton(projectName) {
+    const buttons = document.querySelectorAll('.nav-button');
+    buttons.forEach(button => {
+        button.classList.toggle('active', button.dataset.project === projectName);
+    });
+}
+
+// This function should end with its own closing brace.
+function loadThreads(projectName, statusToShow) {
+  currentProject = projectName;
+  currentViewStatus = statusToShow;
+  loader.style.display = 'block';
+  errorContainer.style.display = 'none';
+  threadContainer.innerHTML = '';
+  updateActiveButton(projectName);
+  updateViewToggleButton(statusToShow);
+
+  const sheetName = `${projectName} Conversation View`;
+  
+  google.script.run
+    .withSuccessHandler(updateUI)
+    .withFailureHandler(showError)
+    .refreshAndGetThreadsByStatus(sheetName, statusToShow);
+}
+
+// The next function should start on a new line, with no indentation.
+function updateViewToggleButton(activeStatus) {
+  viewOpenButton.classList.remove('active');
+  viewResolvedButton.classList.remove('active');
+  viewAnalyticsButton.classList.remove('active');
+
+  if (activeStatus === 'Open') {
+    viewOpenButton.classList.add('active');
+  } else if (activeStatus === 'Resolved') {
+    viewResolvedButton.classList.add('active');
+  } else if (activeStatus === 'Analytics') {
+    viewAnalyticsButton.classList.add('active');
+  }
+}
+
+function showError(error) {
+    loader.style.display = 'none';
+    errorContainer.textContent = error.message;
+    errorContainer.style.display = 'block';
+}
+
+function createNavButtons() {
+    PROJECTS.forEach(project => {
+        const button = document.createElement('button');
+        button.className = 'nav-button';
+        button.textContent = `Project ${project}`;
+        button.dataset.project = project;
+        button.onclick = () => loadThreads(project, currentViewStatus);
+        navContainer.appendChild(button);
+    });
+}
+
+// --- Analytics Functions ---
+function loadAnalytics(projectName) {
+    loader.style.display = 'block';
+    threadContainer.innerHTML = '';
+    updateViewToggleButton('Analytics');
+    const sheetName = `${projectName} Conversation View`;
+    google.script.run
+        .withSuccessHandler(displayAnalytics)
+        .withFailureHandler(showError)
+        .getKeywordAnalytics(sheetName);
+}
+
+/**
+ * Renders the analytics data and analysis controls into the UI.
+ */
+function displayAnalytics(analyticsData) {
+  loader.style.display = 'none';
+  threadContainer.innerHTML = '<div class="analytics-container"></div>';
+  const container = threadContainer.querySelector('.analytics-container');
+
+  const sortedCategories = Object.entries(analyticsData).sort(([,a],[,b]) => b-a);
+  
+  for (const [category, count] of sortedCategories) {
+    if (count === 0) continue; 
+
+    const item = document.createElement('div');
+    item.className = 'analytics-item';
+    
+    item.innerHTML = `
+      <div class="analytics-category">${escapeHtml(category)}</div>
+      <div class="analysis-controls">
+        <button class="analyze-button manager">Construction Manager</button>
+        <button class="analyze-button engineer">Process Engineer</button>
+      </div>
+      <div class="analytics-count">${count}</div>
+    `;
+
+    const managerButton = item.querySelector('.manager');
+    const engineerButton = item.querySelector('.engineer');
+    
+    managerButton.onclick = () => handleAnalysisClick(category, 'Construction Manager', managerButton);
+    engineerButton.onclick = () => handleAnalysisClick(category, 'Process Engineer', engineerButton);
+
+    container.appendChild(item);
+  } // <-- THIS WAS THE MISSING BRACE
+}
+
+/**
+ * Handles the click of an "Analyze with AI" button.
+ */
+function handleAnalysisClick(category, persona, button) {
+    const sheetName = `${currentProject} Conversation View`;
+
+    aiModalTitle.textContent = `AI Analysis for: ${category}`;
+    aiModalOverlay.style.display = 'flex';
+
+    // Default to analysis tab
+    const aiTabAnalysis = document.getElementById('ai-tab-analysis');
+    const aiTabComments = document.getElementById('ai-tab-comments');
+    const aiAnalysisSection = document.getElementById('ai-analysis-section');
+    const aiCommentsSection = document.getElementById('ai-comments-section');
+    if (aiTabAnalysis && aiTabComments && aiAnalysisSection && aiCommentsSection) {
+        aiTabAnalysis.classList.add('active');
+        aiTabComments.classList.remove('active');
+        aiAnalysisSection.style.display = '';
+        aiCommentsSection.style.display = 'none';
+        aiAnalysisSection.innerHTML = '<div class="loader">Analyzing... Please wait.</div>';
+        aiCommentsSection.innerHTML = '';
+    }
+
+    button.disabled = true;
+    button.textContent = persona === 'Construction Manager' ? 'Construction Manager' : 'Process Engineer';
+
+    google.script.run
+    .withSuccessHandler(comments => {
+        if (!Array.isArray(comments)) {
+            if (aiAnalysisSection) aiAnalysisSection.textContent = "No comments found or error fetching comments.";
+            button.disabled = false;
+            button.textContent = persona === 'Construction Manager' ? 'Construction Manager' : 'Process Engineer';
+            return;
+        }
+        google.script.run
+            .withSuccessHandler(aiResponse => {
+                setTimeout(() => {
+                    if (aiAnalysisSection && aiCommentsSection) {
+                        aiAnalysisSection.innerHTML = `<pre>${escapeHtml(aiResponse)}</pre>`;
+                        let commentsHtml = comments.map(commentText =>
+                            `<div class="source-comment">
+                                <div class="source-comment-text">${escapeHtml(commentText)}</div>
+                            </div>`
+                        ).join('');
+                        aiCommentsSection.innerHTML = `<div class="source-comment-container">${commentsHtml}</div>`;
+                    }
+                    button.disabled = false;
+                    button.textContent = persona === 'Construction Manager' ? 'Construction Manager' : 'Process Engineer';
+                }, 0);
+            })
+            .withFailureHandler(error => {
+                if (aiAnalysisSection) aiAnalysisSection.textContent = `Error: ${error.message}`;
+                button.disabled = false;
+                button.textContent = persona === 'Construction Manager' ? 'Construction Manager' : 'Process Engineer';
+            })
+            .analyzeCommentsWithAI(comments, category, persona);
+    })
+        .withFailureHandler(error => {
+            if (aiAnalysisSection) aiAnalysisSection.textContent = `Error fetching comments: ${error.message}`;
+            button.disabled = false;
+            button.textContent = persona === 'Construction Manager' ? 'Construction Manager' : 'Process Engineer';
+        })
+        .getCommentsByCategory(sheetName, category);
+}
+
+function displaySourceComments(comments, category) {
+    aiModalTitle.textContent = `Source Comments for: ${category}`;
+    let commentsHtml = comments.map(c => `<div class="source-comment">${escapeHtml(c)}</div>`).join('');
+    aiModalBody.innerHTML = `<div class="source-comment-container">${commentsHtml}</div>`;
+}
+
+// --- Thread & Chart Functions ---
+function updateUI(data) {
+    loader.style.display = 'none';
+    if (!data) {
+        showError({ message: "Received no data from server." });
+        return;
+    }
+    displayDonutCharts(data.stats);
+    displayThreads(data.threads);
+}
+
+function displayDonutCharts(stats) {
+    if (!stats) return;
+    const openPercentage = stats.total > 0 ? Math.round((stats.open / stats.total) * 100) : 0;
+    const resolvedPercentage = stats.total > 0 ? Math.round((stats.closed / stats.total) * 100) : 0;
+    document.getElementById('open-percentage').textContent = `${openPercentage}%`;
+    document.getElementById('resolved-percentage').textContent = `${resolvedPercentage}%`;
+    document.getElementById('open-count').textContent = `${stats.open} Open`;
+    document.getElementById('resolved-count').textContent = `${stats.closed} Resolved`;
+
+    if (openChart) openChart.destroy();
+    if (resolvedChart) resolvedChart.destroy();
+
+    const chartOptions = {
+        cutout: '80%',
+        plugins: { legend: { display: false }, tooltip: { enabled: false } },
+        animation: { animateRotate: true, animateScale: false }
+    };
+
+    const openCanvas = document.getElementById('open-chart');
+    const resolvedCanvas = document.getElementById('resolved-chart');
+    if (!openCanvas || !resolvedCanvas) return;
+
+    const ctxOpen = openCanvas.getContext('2d');
+    const ctxResolved = resolvedCanvas.getContext('2d');
+
+    const openGradient = ctxOpen.createLinearGradient(0, 0, 0, 110);
+    openGradient.addColorStop(0, '#00ffff');
+    openGradient.addColorStop(1, 'rgba(0, 255, 255, 0.2)');
+
+    const resolvedGradient = ctxResolved.createLinearGradient(0, 0, 0, 110);
+    resolvedGradient.addColorStop(0, '#a8b2d1');
+    resolvedGradient.addColorStop(1, 'rgba(168, 178, 209, 0.2)');
+
+    openChart = new Chart(openCanvas, {
+        type: 'doughnut',
+        data: {
+            datasets: [{
+                data: [stats.open, stats.total - stats.open],
+                backgroundColor: [openGradient, 'rgba(29, 61, 110, 0.5)'],
+                borderColor: ['#00ffff', '#1d3d6e'],
+                borderWidth: 1
+            }]
+        },
+        options: chartOptions
+    });
+
+    resolvedChart = new Chart(resolvedCanvas, {
+        type: 'doughnut',
+        data: {
+            datasets: [{
+                data: [stats.closed, stats.total - stats.closed],
+                backgroundColor: [resolvedGradient, 'rgba(29, 61, 110, 0.5)'],
+                borderColor: ['#a8b2d1', '#1d3d6e'],
+                borderWidth: 1
+            }]
+        },
+        options: chartOptions
+    });
+}
+
+function displayThreads(threads) {
+    if (!threads) {
+        showError({ message: "Received invalid thread data from server." });
+        return;
+    }
+    if (threads.length === 0) {
+        const message = currentViewStatus === 'Open'
+            ? 'No open comment threads for this project. Great job!'
+            : 'No resolved comment threads for this project.';
+        threadContainer.innerHTML = `<p style="text-align:center; color:#a8b2d1;">${message}</p>`;
+        return;
+    }
+    const buttonText = currentViewStatus === 'Open' ? 'Review & Resolve' : 'Review';
+    threads.forEach(thread => {
+        const card = document.createElement('div');
+        card.className = 'thread-card panel';
+        const firstComment = thread.comments[0];
+        let commentsHtml = '';
+        thread.comments.forEach(comment => {
+            commentsHtml += `
+                <div class="comment-block">
+                    <div class="commenter">${escapeHtml(comment.commenter)} <span class="timestamp">${escapeHtml(comment.timestamp)}</span></div>
+                    <div class="comment-text">${escapeHtml(comment.comment)}</div>
+                </div>`;
+        });
+        card.innerHTML = `
+            <div class="thread-header">
+                <div class="file-info"><a href="${thread.fileLink}" target="_blank" title="Open File">${escapeHtml(thread.fileName)}</a></div>
+                <a href="${firstComment.commentLink}" target="_blank" class="resolve-button">${buttonText}</a>
+            </div>
+            ${commentsHtml}`;
+        threadContainer.appendChild(card);
+    });
+}
+
+// --- Scan & Poll Functions ---
+function startScan() {
+    startScanButton.disabled = true;
+    startScanButton.textContent = 'Scan in Progress...';
+    annunciator.style.display = 'block';
+    annunciator.textContent = 'Initiating scan...';
+    google.script.run
+        .withSuccessHandler(() => {})
+        .withFailureHandler(error => {
+            annunciator.textContent = error.message;
+            updateScanStatusUI({ status: 'IDLE' });
+        })
+        .startFullScan();
+    if (!statusPoll) {
+        statusPoll = setInterval(pollForStatus, POLLING_INTERVAL_MS);
+    }
+}
+
+function pollForStatus() {
+    google.script.run
+        .withSuccessHandler(updateScanStatusUI)
+        .getScanStatus();
+}
+
+function updateScanStatusUI(statusObject) {
+    annunciator.style.display = 'block';
+    annunciator.textContent = statusObject.message;
+    if (statusObject.status === 'RUNNING') {
+        startScanButton.disabled = true;
+        startScanButton.textContent = 'Scan in Progress...';
+    } else {
+        startScanButton.disabled = false;
+        startScanButton.textContent = 'Start Full Scan';
+        if (statusPoll) {
+            clearInterval(statusPoll);
+            statusPoll = null;
+        }
+    }
+}
+
+function showError(error) {
+  loader.style.display = 'none';
+  errorContainer.textContent = error.message;
+  errorContainer.style.display = 'block';
+}
+
+function createNavButtons() {
+  PROJECTS.forEach(project => {
+    const button = document.createElement('button');
+    button.className = 'nav-button';
+    button.textContent = `Project ${project}`;
+    button.dataset.project = project;
+    button.onclick = () => loadThreads(project, currentViewStatus);
+    navContainer.appendChild(button);
+  });
+}
+
+// --- Initial Load ---
+document.addEventListener('DOMContentLoaded', () => {
+    createNavButtons();
+    refreshButton.onclick = () => loadThreads(currentProject, currentViewStatus);
+    startScanButton.onclick = startScan;
+    viewOpenButton.onclick = () => loadThreads(currentProject, 'Open');
+    viewResolvedButton.onclick = () => loadThreads(currentProject, 'Resolved');
+    viewAnalyticsButton.onclick = () => loadAnalytics(currentProject);
+    aiModalCloseButton.onclick = () => { aiModalOverlay.style.display = 'none'; };
+    aiModalOverlay.onclick = (e) => {
+        if (e.target === aiModalOverlay) {
+            aiModalOverlay.style.display = 'none';
+        }
+    };
+
+    // --- AI Modal Tab Logic ---
+    const aiTabAnalysis = document.getElementById('ai-tab-analysis');
+    const aiTabComments = document.getElementById('ai-tab-comments');
+    const aiAnalysisSection = document.getElementById('ai-analysis-section');
+    const aiCommentsSection = document.getElementById('ai-comments-section');
+
+    if (aiTabAnalysis && aiTabComments && aiAnalysisSection && aiCommentsSection) {
+        aiTabAnalysis.onclick = function() {
+            aiTabAnalysis.classList.add('active');
+            aiTabComments.classList.remove('active');
+            aiAnalysisSection.style.display = '';
+            aiCommentsSection.style.display = 'none';
+        };
+        aiTabComments.onclick = function() {
+            aiTabComments.classList.add('active');
+            aiTabAnalysis.classList.remove('active');
+            aiAnalysisSection.style.display = 'none';
+            aiCommentsSection.style.display = '';
+        };
+    }
+
+    pollForStatus();
+    loadThreads(DEFAULT_PROJECT, 'Open');
+});
+</script>

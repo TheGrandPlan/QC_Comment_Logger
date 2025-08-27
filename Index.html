@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <base target="_top">
+    <link href="https://fonts.googleapis.com/css2?family=Audiowide&family=Roboto:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <?!= include('Stylesheet'); ?>
+  </head>
+  <body>
+    <div class="grid-container">
+      <aside class="sidebar panel">
+          <div class="sidebar-header">
+            <h1>Project Comments</h1>
+          </div>
+          <nav id="project-nav" class="project-nav"></nav>
+          <div id="stats-container">
+            <div class="chart-wrapper">
+              <div class="chart-container"><canvas id="open-chart"></canvas><div id="open-percentage" class="chart-percentage">0%</div><div id="open-count" class="chart-count">0 Open</div></div>
+              <div class="chart-container"><canvas id="resolved-chart"></canvas><div id="resolved-percentage" class="chart-percentage">0%</div><div id="resolved-count" class="chart-count">0 Resolved</div></div>
+            </div>
+          </div>
+          <div class="scan-section">
+            <button id="start-scan-button">Start Full Scan</button>
+            <div id="annunciator" class="annunciator-box" style="display: none;"></div>
+          </div>
+          <div class="sidebar-footer">
+            <button id="refresh-button">🔄 Refresh View</button>
+          </div>
+      </aside>
+
+      <main class="main-content">
+        <div class="view-controls">
+          <button id="view-open-button" class="view-toggle-button active">View Open</button>
+          <button id="view-resolved-button" class="view-toggle-button">View Resolved</button>
+          <button id="view-analytics-button" class="view-toggle-button">View Analytics</button>
+        </div>
+        <div id="app-container">
+          <div id="loader" class="loader">Loading...</div>
+          <div id="error-container" class="error-message" style="display:none;"></div>
+          <div id="thread-container"></div>
+        </div>
+      </main>
+    </div>
+
+    <div id="ai-modal-overlay" style="display: none;">
+  <div id="ai-modal-content" class="panel">
+    <button id="ai-modal-close-button">&times;</button>
+    <h2 id="ai-modal-title">AI Analysis</h2>
+    <div class="ai-modal-tabs">
+      <button id="ai-tab-analysis" class="ai-tab-btn active">AI Analysis</button>
+      <button id="ai-tab-comments" class="ai-tab-btn">Source Comments</button>
+    </div>
+    <div id="ai-modal-body">
+      <div id="ai-analysis-section"></div>
+      <div id="ai-comments-section" style="display:none;"></div>
+    </div>
+  </div>
+</div>
+
+    <?!= include('JavaScript'); ?>
+  </body>
+</html>

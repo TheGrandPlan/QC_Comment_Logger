@@ -1,0 +1,101 @@
+<script>
+const PROJECTS = ['10083','10084','10085'];
+let currentProject = PROJECTS[0];
+let currentView = 'Open';
+let pollTimer = null;
+const POLL_MS = 5000;
+let openChart,resolvedChart;
+
+function el(id){ return document.getElementById(id); }
+
+document.addEventListener('DOMContentLoaded', initUI);
+
+function initUI(){
+	buildProjectNav();
+	bindButtons();
+	pollStatus();
+	loadView();
+	pollTimer = setInterval(pollStatus, POLL_MS);
+}
+
+function buildProjectNav(){
+	const nav = el('project-nav'); nav.innerHTML='';
+	PROJECTS.forEach(p=>{ const b=document.createElement('button'); b.textContent=p; b.onclick=()=>{currentProject=p; loadView();}; if(p===currentProject) b.classList.add('active'); nav.appendChild(b); });
+}
+
+function bindButtons(){
+	el('start-scan-btn').onclick=()=> startScan(false);
+	el('force-scan-btn').onclick=()=> startScan(true);
+	el('reset-scan-btn').onclick=()=> google.script.run.withSuccessHandler(updateStatusBox).resetScanStatus();
+	document.querySelectorAll('.view-btn').forEach(btn=>{
+		btn.onclick=()=>{ document.querySelectorAll('.view-btn').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); currentView=btn.dataset.view; loadView(); };
+	});
+}
+
+function startScan(force){
+	disableScanButtons();
+	updateStatusText('Starting scan'+(force?' (force)':'')+'…');
+	google.script.run.withSuccessHandler(s=>{ updateStatusBox(s); enableScanButtons(s); }).withFailureHandler(err=>{ updateStatusText('Error: '+err.message); enableScanButtons(); }).startFullScan(force);
+}
+
+function pollStatus(){ google.script.run.withSuccessHandler(s=>{ updateStatusBox(s); enableScanButtons(s); if(s.status==='RUNNING'){ disableScanButtons(); }}).getScanStatus(); }
+
+function loadView(){
+	if(currentView==='Analytics'){ loadAnalytics(); return; }
+	el('analytics').style.display='none'; el('threads').style.display='block'; el('threads').textContent='Loading…';
+	const sheetName = currentProject + ' Conversation View';
+	google.script.run.withSuccessHandler(data=>{ renderThreadsOrError(data); updateCharts(data.stats); }).withFailureHandler(e=>{ el('threads').textContent='Error: '+e.message; }).refreshAndGetThreadsByStatus(sheetName, currentView);
+}
+
+function loadAnalytics(){
+	el('threads').style.display='none'; el('analytics').style.display='block'; el('analytics').textContent='Loading analytics…';
+	const sheetName = currentProject + ' Conversation View';
+	google.script.run.withSuccessHandler(a=> renderAnalytics(a)).withFailureHandler(e=>{ el('analytics').textContent='Error: '+e.message; }).getKeywordAnalytics(sheetName);
+}
+
+function renderThreadsOrError(data){
+	if(!data){ el('threads').textContent='No data'; return; }
+	const container = el('threads'); container.innerHTML='';
+	const threads=data.threads||[]; if(!threads.length){ container.textContent = currentView==='Open'?'No open threads.':'No resolved threads.'; return; }
+	threads.forEach(t=>{ const card=document.createElement('div'); card.className='thread-card';
+		let commentsHtml='';
+		t.comments.forEach(c=>{ commentsHtml+=`<div class="comment-block"><div class="commenter">${escapeHtml(c.commenter)} <span class="timestamp">${escapeHtml(c.timestamp)}</span></div><div class="comment-text">${escapeHtml(c.comment)}</div></div>`; });
+		const firstLink = t.comments[0]?.commentLink || t.fileLink;
+		card.innerHTML = `<div class="thread-header"><div><a class="thread-link" href="${t.fileLink}" target="_blank">${escapeHtml(t.fileName)}</a></div><a class="resolve-btn" href="${firstLink}" target="_blank">${currentView==='Open'?'Review & Resolve':'Review'}</a></div>${commentsHtml}`;
+		container.appendChild(card);
+	});
+}
+
+function renderAnalytics(analytics){
+	const container=el('analytics'); container.innerHTML='';
+	const entries = Object.entries(analytics).sort((a,b)=> b[1]-a[1]);
+	if(!entries.length){ container.textContent='No categorized data yet.'; return; }
+	entries.forEach(([cat,count])=>{ const div=document.createElement('div'); div.className='analytics-item'; div.innerHTML=`<span>${escapeHtml(cat)}</span><span class='count'>${count}</span><button data-cat="${escapeHtml(cat)}">Analyze</button>`; div.querySelector('button').onclick=()=> runAI(cat); container.appendChild(div); });
+}
+
+function runAI(cat){
+	updateStatusText('Analyzing '+cat+'…');
+	const sheetName = currentProject + ' Conversation View';
+	google.script.run.withSuccessHandler(comments=>{
+		google.script.run.withSuccessHandler(resp=>{
+			alert(resp);
+		}).analyzeCommentsWithAI(comments, cat, 'Process Engineer');
+	}).getCommentsByCategory(sheetName, cat);
+}
+
+function updateCharts(stats){ if(!stats) return; const openP= stats.total? Math.round(stats.open/stats.total*100):0; const resP= stats.total? Math.round(stats.closed/stats.total*100):0;
+	const oc = document.getElementById('open-chart').getContext('2d'); const rc = document.getElementById('resolved-chart').getContext('2d');
+	if(openChart) openChart.destroy(); if(resolvedChart) resolvedChart.destroy();
+	openChart = new Chart(oc,{ type:'doughnut', data:{ datasets:[{ data:[stats.open, stats.total-stats.open], backgroundColor:['#00ffff','#1d3d6e'] }] }, options:{cutout:'75%', plugins:{legend:{display:false}}}});
+	resolvedChart = new Chart(rc,{ type:'doughnut', data:{ datasets:[{ data:[stats.closed, stats.total-stats.closed], backgroundColor:['#a8b2d1','#1d3d6e'] }] }, options:{cutout:'75%', plugins:{legend:{display:false}}}});
+	updateStatusAppend(`Open ${stats.open} (${openP}%) / Resolved ${stats.closed} (${resP}%)`);
+}
+
+function updateStatusBox(s){ if(!s) return; let txt = `[${s.status}] ${s.message||''}`; if(s.stale) txt+=' (STALE)'; updateStatusText(txt); }
+function updateStatusText(t){ el('status-box').textContent=t; }
+function updateStatusAppend(t){ el('status-box').textContent += '\n'+ t; }
+function disableScanButtons(){ el('start-scan-btn').disabled=true; el('force-scan-btn').disabled=true; }
+function enableScanButtons(status){ el('start-scan-btn').disabled = status && status.status==='RUNNING'; el('force-scan-btn').disabled = status && status.status==='RUNNING'; }
+
+function escapeHtml(str){ return (str||'').replace(/[&<>"']/g, s=>({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;','\'':'&#39;' }[s])); }
+</script>
